@@ -1,5 +1,5 @@
-const cache='community-shell-v22-0';
-const assets=['/','/style.css?v=0.22.0','/app.js?v=0.22.0','/i18n.js?v=0.22.0','/icon.svg','/install.html','/install.js?v=0.22.0','/install.css?v=0.22.0','/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/apple-touch-icon.png'];
+const cache='community-shell-v22-1';
+const assets=['/','/style.css?v=0.22.1','/app.js?v=0.22.1','/i18n.js?v=0.22.1','/icon.svg','/install.html','/install.js?v=0.22.1','/install.css?v=0.22.1','/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/apple-touch-icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('community-shell-')&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||!assets.includes(u.pathname+u.search))return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});
