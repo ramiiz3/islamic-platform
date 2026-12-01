@@ -1,0 +1,28 @@
+[Unit]
+Description=Islamic platform private staging
+After=network.target
+
+[Service]
+Type=simple
+User=platform
+Group=platform
+WorkingDirectory=/opt/islamic-platform
+Environment=PLATFORM_MODE=staging
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=DATA_DIR=/var/lib/islamic-platform
+ExecStart=/usr/bin/env node /opt/islamic-platform/server.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=islamic-platform
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/islamic-platform
+
+[Install]
+WantedBy=multi-user.target

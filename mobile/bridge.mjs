@@ -1,0 +1,7 @@
+export const actions=['home','shorts','watch','listen','learn','messages','profile','menu','compose','theme','back'];
+export const fallback={signedIn:false,view:'home',light:false,palette:'aurora',bg:'#101c2c',panel:'#19263c',end:'#252943',text:'#f3f5ff',muted:'#b2bfd1',accent:'#63e0c7',line:'#40536b',a:'#087f75',b:'#4263d6',c:'#7852cb'};
+const hex=/^#[0-9a-f]{6}$/i;
+export function originFor(configured,platform){if(!configured)return platform==='android'?'http://10.0.2.2:3000':'http://127.0.0.1:3000';const u=new URL(configured);if(u.protocol!=='https:'||u.origin!==configured||u.username||u.password)throw Error('Use an exact HTTPS origin');return u.origin;}
+export function allowed(url,origin){try{const u=new URL(url);return u.origin===origin&&!u.username&&!u.password&&u.pathname==='/'&&!u.search;}catch{return false}}
+export function decode(message){try{const m=JSON.parse(message);if(m.type!=='platform-state'||typeof m.signedIn!=='boolean'||typeof m.light!=='boolean'||typeof m.view!=='string'||!/^[a-z-]{1,40}$/.test(m.view)||!['aurora','ocean','royal','rose','forest','sunset','midnight','pearl'].includes(m.palette))return null;const result={...fallback,signedIn:m.signedIn,light:m.light,view:m.view,palette:m.palette};for(const k of ['bg','panel','end','text','muted','accent','line','a','b','c'])if(typeof m[k]==='string'&&hex.test(m[k]))result[k]=m[k];return result}catch{return null}}
+export function command(action){if(!actions.includes(action))throw Error('Unknown mobile action');return `window.platformMobileAction?.(${JSON.stringify(action)});true;`}

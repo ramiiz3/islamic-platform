@@ -1,0 +1,8 @@
+[Unit]
+Description=Offline verified backup of private Islamic platform staging data
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/islamic-platform/deploy/staging-backup.sh
+TimeoutStartSec=3600
+UMask=0077

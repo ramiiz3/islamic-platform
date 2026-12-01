@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Islamic platform staging backup (brief maintenance outage)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+Unit=platform-backup.service
+
+[Install]
+WantedBy=timers.target

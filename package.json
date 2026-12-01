@@ -1,0 +1,21 @@
+{
+  "name": "islamic-community-platform",
+  "version": "0.13.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test.mjs",
+    "backup": "node ops.mjs backup",
+    "verify-backup": "node ops.mjs verify",
+    "restore-backup": "node ops.mjs restore",
+    "mobile:install": "npm --prefix mobile install",
+    "mobile:ios": "npm --prefix mobile run ios",
+    "mobile:android": "npm --prefix mobile run android",
+    "mobile:start": "npm --prefix mobile start",
+    "mobile:test": "node --test mobile/bridge.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
