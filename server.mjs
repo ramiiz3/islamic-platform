@@ -18,6 +18,10 @@ const trustMode=process.env.MEMBER_TRUST_MODE||(configuredOrigin?'review':'off')
 if(!['review','off'].includes(trustMode))throw Error('Invalid MEMBER_TRUST_MODE.');
 const registrationMode=process.env.REGISTRATION_MODE||(configuredOrigin?'closed':'open');
 if(!['open','closed'].includes(registrationMode))throw Error('REGISTRATION_MODE must be open or closed.');
+if(configuredOrigin&&registrationMode==='open'&&trustMode!=='review')throw Error('Hosted registration requires MEMBER_TRUST_MODE=review.');
+const recoveryKey=process.env.BREVO_API_KEY||'', recoverySender=process.env.RECOVERY_EMAIL_FROM||'';
+const recoveryEnabled=!!configuredOrigin&&!!recoveryKey&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoverySender);
+if((recoveryKey||recoverySender)&&!recoveryEnabled)throw Error('Password recovery requires PUBLIC_ORIGIN, BREVO_API_KEY and a valid RECOVERY_EMAIL_FROM.');
 if(configuredOrigin){const origin=new URL(configuredOrigin);if(origin.origin!==configuredOrigin||origin.protocol!=='https:'||process.env.SECURE_COOKIE!=='1')throw Error('PUBLIC_ORIGIN must be an exact HTTPS origin with SECURE_COOKIE=1.');}
 if(process.env.SECURE_COOKIE==='1'&&!configuredOrigin)throw Error('SECURE_COOKIE requires PUBLIC_ORIGIN.');
 if(stage==='staging'&&!process.env.DATA_DIR)throw Error('Set persistent DATA_DIR for staging.');
@@ -151,7 +155,7 @@ CREATE TABLE IF NOT EXISTS kids_sessions(token TEXT PRIMARY KEY,profile INTEGER 
 db.exec(`CREATE TABLE IF NOT EXISTS member_identity(user_id INTEGER PRIMARY KEY REFERENCES users(id),subject_digest TEXT NOT NULL UNIQUE,review_name TEXT NOT NULL,review_avatar TEXT NOT NULL,reviewed TEXT DEFAULT CURRENT_TIMESTAMP);`);
 const identityReady=u=>!!u?.avatar&&!!one('SELECT 1 FROM member_identity WHERE user_id=? AND review_name=? AND review_avatar=?',u.id,u.name,u.avatar);
 const trustRequired=u=>!!u&&trustMode==='review'&&u.role!=='owner'&&!identityReady(u);
-const trustAllowed=(p,m,u)=>['/api/me','/api/logout','/api/login','/api/account/security','/api/profile','/api/upload','/api/verification','/api/app-downloads'].includes(p)||m==='GET'&&p==='/api/profiles/'+u.id;
+const trustAllowed=(p,m,u)=>['/api/me','/api/logout','/api/login','/api/account/security','/api/profile','/api/upload','/api/verification','/api/app-downloads','/api/password/forgot','/api/password/reset'].includes(p)||m==='GET'&&p==='/api/profiles/'+u.id;
 // Hash bearer credentials at rest. Existing cookies stay valid through the one-time migration.
 const digestToken=t=>'sha256:'+createHash('sha256').update(t).digest('hex');
 if(setting('session_digest_v1')!=='1')transaction(()=>{
@@ -161,6 +165,8 @@ if(setting('session_digest_v1')!=='1')transaction(()=>{
  }
  setSetting('session_digest_v1','1');
 });
+db.exec(`CREATE TABLE IF NOT EXISTS password_recovery(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, token_digest TEXT NOT NULL UNIQUE, issued INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS recovery_invalidate AFTER UPDATE OF password,role,status,email ON users WHEN OLD.password<>NEW.password OR OLD.role<>NEW.role OR OLD.status<>NEW.status OR OLD.email<>NEW.email BEGIN DELETE FROM password_recovery WHERE user_id=NEW.id; END;`);
 const cookieToken=r=>{const t=(r.headers.cookie||'').match(/(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/)?.[1];return t?digestToken(t):'';};
 const kidSession=r=>one('SELECT k.token,k.expires,p.id,p.parent,p.nickname,p.minutes FROM kids_sessions k JOIN kids_profiles p ON p.id=k.profile WHERE k.token=?',cookieToken(r));
 const rewardBalance=id=>one('SELECT COALESCE(SUM(delta),0) n FROM reward_ledger WHERE user_id=?',id).n;
@@ -322,9 +328,30 @@ if(p==='/api/admin/app-downloads'&&m==='POST'){
  if(l.protocol!=='https:'||l.username||l.password||l.port||!valid[k])error(400,'Use an approved HTTPS store, beta or direct .apk link for '+k);if(k==='androidApk'&&hostedApkUrl&&l.href===hostedApkUrl&&!apkAvailable())error(400,'Permanent APK file is not installed yet.');links[k]=l.href;
  }transaction(()=>{for(const k of releaseKeys)setSetting('release_'+k,links[k]);audit(u.id,u.id,'app download links','Updated mobile distribution settings')});return json(res,{links});
 }
-if(p==='/api/me'&&m==='GET')return json(res,{user:publicUser(u),categories,kinds,publication:instant()?'instant':'manual',registrationOpen:registrationMode==='open'});
+if(p==='/api/me'&&m==='GET')return json(res,{user:publicUser(u),categories,kinds,publication:instant()?'instant':'manual',registrationOpen:registrationMode==='open',passwordRecovery:recoveryEnabled});
 if(p==='/api/register'&&m==='POST'){if(registrationMode!=='open')error(403,'Registration is closed during private testing.');throttle(req,'auth',8);const b=await body(req),name=clean(b.name,70),email=clean(b.email,160).toLowerCase(),pw=String(b.password||''),kind=kinds.includes(b.kind)?b.kind:'Member';if(!name||!/^\S+@\S+\.\S+$/.test(email)||pw.length<10||pw.length>128||b.adult!==true)error(400,'Enter a name, valid email, password of 10–128 characters and confirm age 18+.');if(one('SELECT id FROM users WHERE email=?',email))error(409,'Email already registered');const id=transaction(()=>{const code=clean(b.referral,24).toUpperCase(),ref=code?one("SELECT c.user_id FROM reward_codes c JOIN users x ON x.id=c.user_id WHERE c.code=? AND x.status='active'",code):null;if(code&&!ref)error(400,'Invalid referral code');const id=Number(run('INSERT INTO users(name,email,password,kind) VALUES(?,?,?,?)',name,email,hash(pw),kind).lastInsertRowid);run('INSERT INTO reward_claims(user_id,referrer) VALUES(?,?)',id,ref?.user_id||null);return id});run('DELETE FROM sessions WHERE token=?',cookieToken(req));session(res,id);return json(res,{user:publicUser(one('SELECT * FROM users WHERE id=?',id))},201)}
 if(p==='/api/login'&&m==='POST'){throttle(req,'auth',8);const b=await body(req),pw=String(b.password||'');u=one('SELECT * FROM users WHERE email=?',clean(b.email,160).toLowerCase());if(!u||pw.length>128||!check(pw,u.password))error(401,'Incorrect email or password');if(u.status!=='active')error(403,'This account is suspended. Contact support.');run('DELETE FROM sessions WHERE token=?',cookieToken(req));session(res,u.id);return json(res,{user:publicUser(u)})}
+if(p==='/api/password/forgot'&&m==='POST'){
+ if(!recoveryEnabled)error(503,'Email recovery is not configured yet. Contact support.');
+ throttle(req,'password-recovery-request',12);const b=await body(req),email=clean(b.email,160).toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))error(400,'Enter a valid email address.');
+ const candidate=one("SELECT id,email FROM users WHERE email=? AND status='active' AND role='member'",email),now=Date.now();
+ if(candidate&&(!one('SELECT issued FROM password_recovery WHERE user_id=? AND issued>?',candidate.id,now-120000))){
+  const token=randomBytes(32).toString('hex'),digest=digestToken(token);
+  run('INSERT INTO password_recovery(user_id,token_digest,issued,expires) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_digest=excluded.token_digest,issued=excluded.issued,expires=excluded.expires',candidate.id,digest,now,now+20*60000);
+  const link=configuredOrigin+'/#reset='+token;
+  // Return the same response regardless of account existence or delivery outcome. Never log a reset link or provider credentials.
+  void fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':recoveryKey,'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({sender:{email:recoverySender,name:'Community'},to:[{email:candidate.email}],subject:'Reset your Community password',textContent:'To reset your password, open this one-time link within 20 minutes: '+link+'\nIf you did not request this, ignore this email.'}),redirect:'error',signal:AbortSignal.timeout(10000)}).then(r=>{if(!r.ok)throw Error('delivery rejected');return r.body?.cancel()}).catch(()=>{console.error('Password recovery email could not be delivered. Check transactional email settings.');});
+ }
+ return json(res,{ok:true,message:'If an eligible account exists, a password reset email will be sent.'});
+}
+if(p==='/api/password/reset'&&m==='POST'){
+ if(!recoveryEnabled)error(503,'Email recovery is not configured yet. Contact support.');
+ throttle(req,'password-recovery-reset',12);const b=await body(req),token=b.token,pw=b.password;
+ if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)||typeof pw!=='string'||pw.length<10||pw.length>128)error(400,'Enter a valid reset link and a password of 10–128 characters.');
+ transaction(()=>{const row=one("SELECT r.user_id FROM password_recovery r JOIN users x ON x.id=r.user_id WHERE r.token_digest=? AND r.expires>? AND x.status='active' AND x.role='member'",digestToken(token),Date.now());if(!row)error(400,'This reset link is invalid or expired. Request a new link.');run('UPDATE users SET password=? WHERE id=?',hash(pw),row.user_id);run('DELETE FROM password_recovery WHERE user_id=?',row.user_id);run('DELETE FROM sessions WHERE user_id=?',row.user_id);run('UPDATE kids_sessions SET expires=0 WHERE profile IN (SELECT id FROM kids_profiles WHERE parent=?)',row.user_id);});
+ return json(res,{ok:true});
+}
 if(!u)error(401,'Please sign in');
 if(p==='/api/account/security'&&m==='GET'){return json(res,{activeSessions:one('SELECT COUNT(*) n FROM sessions WHERE user_id=? AND expires>?',u.id,Date.now()).n,email:u.email})}
 if(p==='/api/account/security'&&m==='POST'){
@@ -332,7 +359,7 @@ if(p==='/api/account/security'&&m==='POST'){
  if(typeof current!=='string'||current.length>128||!check(current,u.password))error(403,'Current password is incorrect.');
  if(!['password','revoke'].includes(b.action))error(400,'Invalid security action.');
  if(b.action==='password'&&(typeof b.newPassword!=='string'||b.newPassword.length<10||b.newPassword.length>128||b.newPassword===current))error(400,'Choose a different password of 10–128 characters.');
- transaction(()=>{if(b.action==='password')run('UPDATE users SET password=? WHERE id=?',hash(b.newPassword),u.id);run('DELETE FROM sessions WHERE user_id=?',u.id);run('UPDATE kids_sessions SET expires=0 WHERE profile IN (SELECT id FROM kids_profiles WHERE parent=?)',u.id);session(res,u.id)});
+ transaction(()=>{if(b.action==='password'){run('UPDATE users SET password=? WHERE id=?',hash(b.newPassword),u.id);run('DELETE FROM password_recovery WHERE user_id=?',u.id);}run('DELETE FROM sessions WHERE user_id=?',u.id);run('UPDATE kids_sessions SET expires=0 WHERE profile IN (SELECT id FROM kids_profiles WHERE parent=?)',u.id);session(res,u.id)});
  return json(res,{ok:true,activeSessions:1});
 }
 
@@ -532,7 +559,7 @@ CREATE INDEX IF NOT EXISTS idx_watch_history_recent ON watch_history(user_id,upd
 const servePublic=staticDelivery(join(root,'public'),types,['index.html','app.js','i18n.js','style.css','manifest.webmanifest','icon.svg','sw.js','install.html','install.js','install.css','app-icon-192.png','app-icon-512.png','apple-touch-icon.png','kids.html','kids.js','kids.css']);
 const server=http.createServer(async(req,res)=>{try{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Permissions-Policy','camera=(self), microphone=(self), geolocation=(), payment=()');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");if(configuredOrigin&&req.headers.host!==new URL(configuredOrigin).host)error(421,'Unexpected host');
 if(configuredOrigin)res.setHeader('Strict-Transport-Security','max-age=86400');
-const url=new URL(req.url,'http://local');if(kidSession(req)&&['/','/index.html','/install.html'].includes(url.pathname)){res.writeHead(303,{'Location':'/kids.html','Cache-Control':'no-store'});return res.end()}if(url.pathname==='/healthz'&&req.method==='GET'){one('SELECT 1 AS ok');return json(res,{ok:true,mode:stage,version:'0.21.1'})}if(url.pathname==='/downloads/android.apk'){
+const url=new URL(req.url,'http://local');if(kidSession(req)&&['/','/index.html','/install.html'].includes(url.pathname)){res.writeHead(303,{'Location':'/kids.html','Cache-Control':'no-store'});return res.end()}if(url.pathname==='/healthz'&&req.method==='GET'){one('SELECT 1 AS ok');return json(res,{ok:true,mode:stage,version:'0.22.0'})}if(url.pathname==='/downloads/android.apk'){
  if(!['GET','HEAD'].includes(req.method))error(405,'Method not allowed');
  if(!hostedApkUrl||setting('release_androidApk')!==hostedApkUrl||!apkAvailable())error(404,'APK not released');
  return sendFile(req,res,apkFile,'application/vnd.android.package-archive',{'Content-Disposition':'attachment; filename="community-android.apk"','Cache-Control':'no-store'});
