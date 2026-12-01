@@ -1,0 +1,13 @@
+// Curated, self-contained activities. No user-generated content, tracking or external links.
+export const lessons=[
+ {id:'kindness',icon:'♡',title:'Kindness',category:'Good manners',lesson:'We can show kindness by greeting people, helping others and speaking gently.',question:'A friend drops a pencil. What could you do?',answers:['Help pick it up','Laugh at them','Hide the pencil'],correct:0},
+ {id:'arabic',icon:'أ',title:'Arabic letters',category:'Arabic',lesson:'Meet Alif (ا), Ba (ب), and Ta (ت). Ba has one dot below. Ta has two dots above.',question:'Which letter is Ba?',answers:['ا','ب','ت'],correct:1},
+ {id:'nature',icon:'✿',title:'Explore nature',category:'Discovery',lesson:'Plants need water and light. We can care for plants and keep shared places clean.',question:'How can we care for a plant?',answers:['Pull off its leaves','Give it rubbish','Water it when needed'],correct:2},
+ {id:'greeting',icon:'☀',title:'A peaceful greeting',category:'Good manners',lesson:'Assalamu Alaikum (السلام عليكم) is a greeting of peace. Wa Alaikum Assalam is a common reply.',question:'What does the greeting wish for someone?',answers:['Peace','A new toy','A race'],correct:0},
+ {id:'letters2',icon:'م',title:'More Arabic letters',category:'Arabic',lesson:'Meem (م), Noon (ن) and Ya (ي) are Arabic letters. Noon has a dot above in its isolated form.',question:'Which letter is Noon?',answers:['م','ن','ي'],correct:1},
+ {id:'honesty',icon:'◇',title:'Tell the truth',category:'Good manners',lesson:'Being honest means telling the truth, even when we make a mistake. We can apologise and try to make things right.',question:'You accidentally break a cup. What should you do?',answers:['Blame someone else','Hide it','Tell a grown-up honestly'],correct:2},
+ {id:'bismillah',icon:'✦',title:'Before we eat',category:'Daily practice',lesson:'Muslims say Bismillah (بسم الله), meaning In the name of Allah, before eating.',question:'What can we say before eating?',answers:['Bismillah','Good night','Nothing at all'],correct:0},
+ {id:'clean',icon:'❋',title:'Clean hands',category:'Daily practice',lesson:'Wash your hands with soap and water before eating and after using the toilet. Keeping clean helps protect our health.',question:'What should we use to wash our hands?',answers:['Sand only','Soap and water','Paint'],correct:1},
+ {id:'sharing',icon:'☆',title:'Taking turns',category:'Good manners',lesson:'Taking turns helps everyone enjoy playing and learning together.',question:'Two children want the same toy. What is a kind solution?',answers:['Grab it','Shout','Take turns'],correct:2}
+];
+export const publicLessons=()=>lessons.map(({correct,...l})=>l);

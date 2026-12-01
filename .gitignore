@@ -18,3 +18,9 @@ mobile/ios/
 mobile/dist/
 mobile/*.apk
 mobile/*.ipa
+
+# Local-only hosting access wrapper; never publish account connection details.
+deploy/prepare-hostinger.command
+__pycache__/
+
+deploy/check-hostinger.command
