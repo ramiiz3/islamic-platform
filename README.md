@@ -194,3 +194,7 @@ Password recovery is optional and only works on a configured HTTPS `PUBLIC_ORIGI
 
 ### v0.22.1 — Photo-only onboarding and people discovery
 Hosted review mode now requires only a profile photo for ordinary social access. No manual approval is needed. Independent identity review remains required for verified badges and identity-gated rewards. Duplicate verified subject references remain blocked. Global search displays people and posts; Friends includes a direct Find friends action with a name-search form. Public launch is still subject to identity, email and abuse-prevention readiness.
+
+
+### v0.22.2 — Friends and immediate access
+Registered active adult members can use the app and appear in people search immediately, even without an avatar. Missing photos mark profiles incomplete; photo and identity checks remain required for verification. Friend requests, suggestions, search and accepted friends are available from one Friends screen. The main search has an explicit submit button. Blocked and suspended account restrictions remain. No external services or database reset required.
