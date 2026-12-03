@@ -1,0 +1,10 @@
+import {createHmac,createHash,timingSafeEqual,randomBytes} from 'node:crypto';
+const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function encodeBase32(bytes){let bits=0,value=0,out='';for(const byte of bytes){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5;}}if(bits)out+=alphabet[(value<<(5-bits))&31];return out;}
+export function ownerSecret(value){if(!value)return null;if(!/^[A-Z2-7]{32}$/.test(value))throw Error('OWNER_TOTP_SECRET must be a 32-character Base32 secret.');let bits=0,n=0;const bytes=[];for(const c of value){n=(n<<5)|alphabet.indexOf(c);bits+=5;if(bits>=8){bytes.push((n>>>(bits-8))&255);bits-=8;}}return Buffer.from(bytes);}
+export const newOwnerSecret=()=>encodeBase32(randomBytes(20));
+export const fingerprint=secret=>createHash('sha256').update(secret).digest('hex');
+export function totp(secret,step){const b=Buffer.alloc(8);b.writeBigUInt64BE(BigInt(step));const h=createHmac('sha1',secret).update(b).digest(),offset=h[19]&15;return String((h.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');}
+export function matchingStep(secret,code,now=Date.now(),last=-1){if(typeof code!=='string'||!/^\d{6}$/.test(code))return null;const step=Math.floor(now/30000);for(const s of [step,step-1,step+1]){if(s>=0&&s>last&&timingSafeEqual(Buffer.from(code),Buffer.from(totp(secret,s))))return s;}return null;}
+// Bounded, process-local account failure counter. No untrusted proxy headers.
+export function loginGuard({limit=5,windowMs=300000,maxKeys=10000,clock=Date.now}={}){const entries=new Map();const key=email=>createHash('sha256').update(email).digest('hex');const read=email=>{const k=key(email),v=entries.get(k),now=clock();if(v&&v.until<=now){entries.delete(k);return [k,null,now];}return [k,v,now];};return {allowed(email){const [,v]=read(email);return !v||v.count<limit;},failed(email){const [k,v,now]=read(email);if(v){v.count++;return;}if(entries.size>=maxKeys){for(const [id,x] of entries)if(x.until<=now)entries.delete(id);if(entries.size>=maxKeys)return;}entries.set(k,{count:1,until:now+windowMs});},clear(email){entries.delete(key(email));}};}

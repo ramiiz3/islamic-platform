@@ -1,0 +1,15 @@
+import {randomBytes,createHash} from 'node:crypto';
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
+export function emailVerification({one,run,enabled=false,send,now=Date.now,random=()=>randomBytes(16).toString('hex')}){
+ const key=u=>'email_verify:'+u.id;
+ const email=u=>hash(String(u.email));
+ const binding=u=>hash(JSON.stringify([u.email,u.password,u.role,u.status]));
+ async function get(u){const raw=(await one('SELECT value FROM settings WHERE key=?',key(u)))?.value;let record;try{record=JSON.parse(raw)}catch{}return {raw,record};}
+ async function replace(u,raw,record){const value=JSON.stringify(record);const r=raw===undefined?await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING',key(u),value):await run('UPDATE settings SET value=? WHERE key=? AND value=?',value,key(u),raw);return Number(r.changes)===1;}
+ async function status(u){const {record}=await get(u);return {enabled,verified:record?.state==='verified'&&record.email===email(u),pending:record?.state==='pending'&&record.binding===binding(u)&&record.expires>now()};}
+ async function request(u){if(!enabled)fail(503,'Email verification is not configured.');const {raw,record}=await get(u),t=now();if(record?.state==='verified'&&record.email===email(u))return {verified:true};if(record?.state==='pending'&&record.issued>t-120000)fail(429,'Wait two minutes before requesting another code.');const code=random();if(!/^[a-f0-9]{32}$/.test(code))throw Error('Invalid token generator');const pending={state:'pending',binding:binding(u),digest:hash(code),issued:t,expires:t+20*60000};if(!await replace(u,raw,pending))fail(409,'Verification state changed. Try again.');try{await send(u.email,code)}catch{fail(502,'Email provider could not accept the request. Try again in two minutes.');}return {accepted:true};}
+ async function confirm(u,code){if(!enabled)fail(503,'Email verification is not configured.');if(typeof code!=='string'||!/^[a-f0-9]{32}$/.test(code))fail(400,'Enter the complete verification code.');const {raw,record}=await get(u);if(record?.state!=='pending'||record.binding!==binding(u)||record.expires<=now()||record.digest!==hash(code))fail(400,'Invalid or expired verification code.');if(!await replace(u,raw,{state:'verified',email:email(u),at:now()}))fail(409,'Verification state changed. Try again.');return {verified:true};}
+ return {status,request,confirm};
+}
+export function brevoConfirmation({key,sender,fetcher=fetch}){return async(email,code)=>{const response=await fetcher('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':key,'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({sender:{email:sender,name:'Community'},to:[{email}],subject:'Confirm your Community email address',textContent:'Your email verification code is: '+code+'\nCopy this code into Account security within 20 minutes. If you did not request it, ignore this message.'}),redirect:'error',signal:AbortSignal.timeout(10000)});const ok=response.ok;await response.body?.cancel();if(!ok)throw Error('Provider rejected email');};}

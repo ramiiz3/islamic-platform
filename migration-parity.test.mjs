@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {rowDigest,verifyImportedRows} from './migration-parity.mjs';
+const cols=[{name:'id',type:'INTEGER'},{name:'body',type:'TEXT'},{name:'data',type:'BLOB'}];
+const rows=[{id:9007199254740993n,body:'اردو\nعربي',data:Buffer.from([0,255])},{id:2n,body:null,data:null}];
+test('Migration digest handles large integers, binary, multilingual text and row ordering',()=>{const pg=[...rows].reverse().map(r=>({...r,id:String(r.id)}));assert.deepEqual(rowDigest(rows,cols),rowDigest(pg,cols));assert.notDeepEqual(rowDigest(rows,cols),rowDigest([{...rows[0],body:'changed'},rows[1]],cols));assert.throws(()=>rowDigest([{...rows[0],id:9007199254740992}],cols));});
+test('Migration parity detects same-count changed rows without disclosing content',async()=>{const t=[{name:'fixture',cols}];const expected={fixture:rowDigest(rows,cols)};assert.deepEqual(await verifyImportedRows(async()=>rows,t,expected),{tables:1,rows:2});await assert.rejects(verifyImportedRows(async()=>[{...rows[0],body:'private content changed'},rows[1]],t,expected),/^Error: Imported data mismatch: fixture$/);});

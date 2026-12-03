@@ -1,0 +1,8 @@
+import {readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+export function monthStart(now=Date.now()){const d=new Date(now);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000;}
+export function opsPolicy(setting){const raw=setting('ops_monthly_mb');const n=raw==null?10240:Number(raw);if(!Number.isSafeInteger(n)||n<1||n>102400)throw Error('Invalid stored monthly upload allowance');return {uploadsPaused:setting('ops_upload_pause')==='1',registrationPaused:setting('ops_registration_pause')==='1',monthlyMB:n};}
+export function createOpsMetrics(){const counters={completed:0,serverErrors:0,denied:0,throttled:0,aborted:0};return {observe(res){let done=false;res.once('finish',()=>{done=true;counters.completed++;if(res.statusCode>=500)counters.serverErrors++;if([401,403].includes(res.statusCode))counters.denied++;if(res.statusCode===429)counters.throttled++;});res.once('close',()=>{if(!done)counters.aborted++;});},snapshot(){return {...counters,uptimeSeconds:process.uptime(),rssBytes:process.memoryUsage.rss()};}};}
+export function backupReceipt(data){try{const r=JSON.parse(readFileSync(join(data,'backup-receipt.json'),'utf8'));if(r.format!==1||typeof r.created!=='string'||!Number.isFinite(Date.parse(r.created)))return null;return {created:r.created};}catch{return null;}}
+export function recordBackupReceipt(data){const file=join(data,'backup-receipt.json'),temp=file+'.'+randomBytes(8).toString('hex');try{writeFileSync(temp,JSON.stringify({format:1,created:new Date().toISOString()}),{mode:0o600,flag:'wx'});renameSync(temp,file);}finally{rmSync(temp,{force:true});}}

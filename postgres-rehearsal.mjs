@@ -1,0 +1,5 @@
+// Run only on an isolated PostgreSQL import. No personal data printed.
+import {connectRehearsal} from './postgres-runtime.mjs';
+const id=Number(process.argv[2]);if(!Number.isSafeInteger(id)||id<1||process.argv.length!==3){console.error('Usage: npm run db:postgres:check -- <active-test-member-id>');process.exit(1)}
+let runtime;
+try{runtime=await connectRehearsal();const started=performance.now();const results=await Promise.all(Array.from({length:4},()=>runtime.memberList(id)));const expected=JSON.stringify(results[0]);if(results.some(r=>JSON.stringify(r)!==expected))throw Error('Concurrent reads differed; repeat on an isolated, stable rehearsal database.');console.log(JSON.stringify({mode:'postgres-rehearsal-read-only',parallelReads:results.length,people:results[0].people.length,friends:results[0].friends.length,elapsedMs:Math.round(performance.now()-started),status:'passed'},null,2));}catch{console.error('PostgreSQL rehearsal failed. Check driver, verified TLS, credentials, imported schema and test member ID. No fallback or live database switch performed.');process.exitCode=1}finally{if(runtime)await runtime.close()}

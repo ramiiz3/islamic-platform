@@ -1,11 +1,11 @@
 {
   "name": "islamic-community-platform",
-  "version": "0.22.2",
+  "version": "0.29.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test.mjs",
+    "test": "node --test test.mjs database-readiness.test.mjs postgres-runtime.test.mjs postgres-writes.test.mjs account-writes.test.mjs session-writes.test.mjs postgres-local-rehearsal.test.mjs core-writes.test.mjs engagement-writes.test.mjs community-writes.test.mjs operations-writes.test.mjs migration-parity.test.mjs postgres-http-rehearsal.test.mjs postgres-web-compat.test.mjs async-web-db.test.mjs video-worker.test.mjs security.test.mjs media-safety.test.mjs infrastructure.test.mjs launch-audit.test.mjs email-verification.test.mjs",
     "backup": "node ops.mjs backup",
     "verify-backup": "node ops.mjs verify",
     "restore-backup": "node ops.mjs restore",
@@ -13,7 +13,16 @@
     "mobile:ios": "npm --prefix mobile run ios",
     "mobile:android": "npm --prefix mobile run android",
     "mobile:start": "npm --prefix mobile start",
-    "mobile:test": "node --test mobile/bridge.test.mjs"
+    "mobile:test": "node --test mobile/bridge.test.mjs",
+    "db:check": "node database-readiness.mjs check",
+    "db:rehearsal": "node database-readiness.mjs export",
+    "db:postgres:check": "node postgres-rehearsal.mjs",
+    "db:postgres:write-check": "node postgres-write-rehearsal.mjs",
+    "db:postgres:local-rehearsal": "node postgres-local-rehearsal.mjs",
+    "db:runtime-audit": "node runtime-audit.mjs",
+    "video:prepare": "node video-worker.mjs",
+    "video:test": "node --test video-worker.test.mjs",
+    "load:local": "node load-rehearsal.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
