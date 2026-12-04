@@ -1,6 +1,6 @@
 {
-  "name": "Islamic Community Project",
-  "short_name": "Community",
+  "name": "IQRA",
+  "short_name": "IQRA",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#101c2c",
@@ -17,9 +17,15 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "id": "/",
   "scope": "/",
-  "description": "A private vocal-only knowledge and community platform."
+  "description": "Connect · Learn · Share · Grow"
 }

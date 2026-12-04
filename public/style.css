@@ -162,3 +162,10 @@ body[data-palette] .social-composer>textarea:focus{border:0;box-shadow:none;}
  .social-composer .composer-footer{padding-bottom:max(12px,env(safe-area-inset-bottom));}
  body[data-palette] .top-actions .avatar{width:36px;height:36px;flex-basis:36px;}
 }
+
+
+/* IQRA brand system — original supplied artwork */
+.brand.iqra-brand { display:flex; align-items:center; justify-content:flex-start; gap:0; min-width:0; }
+.brand.iqra-brand .iqra-brand-full { display:block; width:clamp(156px, 22vw, 224px); max-width:100%; height:auto; max-height:78px; object-fit:contain; object-position:left center; border-radius:0; flex:0 1 auto; }
+.login-art img.iqra-login-logo { display:block; width:min(340px, 100%); max-width:100%; height:auto; max-height:145px; object-fit:contain; object-position:left center; border-radius:0; margin:0 0 1.25rem; flex:none; }
+@media (max-width: 760px) { .brand.iqra-brand { max-width:min(58vw, 230px); } .brand.iqra-brand .iqra-brand-full { width:clamp(148px, 52vw, 210px); max-height:72px; } }
