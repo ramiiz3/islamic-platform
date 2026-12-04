@@ -169,3 +169,54 @@ body[data-palette] .social-composer>textarea:focus{border:0;box-shadow:none;}
 .brand.iqra-brand .iqra-brand-full { display:block; width:clamp(156px, 22vw, 224px); max-width:100%; height:auto; max-height:78px; object-fit:contain; object-position:left center; border-radius:0; flex:0 1 auto; }
 .login-art img.iqra-login-logo { display:block; width:min(340px, 100%); max-width:100%; height:auto; max-height:145px; object-fit:contain; object-position:left center; border-radius:0; margin:0 0 1.25rem; flex:none; }
 @media (max-width: 760px) { .brand.iqra-brand { max-width:min(58vw, 230px); } .brand.iqra-brand .iqra-brand-full { width:clamp(148px, 52vw, 210px); max-height:72px; } }
+
+
+/* IQRA Stories experience — separate 24-hour story viewer */
+.iqra-stories{margin:14px 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:18px;background:var(--panel);min-width:0}
+.iqra-stories-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.iqra-stories-heading strong{font-size:.98rem}
+.iqra-story-shelf{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;overscroll-behavior-x:contain;padding:3px 1px 9px;scrollbar-width:thin}
+.story-chip{appearance:none;flex:0 0 70px;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0;border:0;background:transparent;color:var(--text);cursor:pointer}
+.story-chip:focus-visible{outline:2px solid var(--mint);outline-offset:4px;border-radius:12px}
+.story-ring{position:relative;display:grid;place-items:center;width:64px;height:64px;padding:3px;border-radius:50%;background:conic-gradient(#16e5c8 0deg,#10a7f4 125deg,#a52cff 250deg,#16e5c8 360deg);box-sizing:border-box}
+.story-avatar{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border:3px solid var(--panel);border-radius:50%;background:var(--sidebar);color:var(--text);font-weight:700;font-size:1.1rem;box-sizing:border-box}
+.story-avatar img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;object-position:center}
+.story-add-ring{background:var(--line);border:1px dashed var(--mint);padding:3px}
+.story-add-ring .story-avatar{border-color:var(--panel)}
+.story-plus{position:absolute;right:-1px;bottom:-1px;display:grid;place-items:center;width:23px;height:23px;border:2px solid var(--panel);border-radius:50%;background:linear-gradient(135deg,var(--hero-a),var(--hero-c));color:white;font-size:19px;line-height:1;font-weight:500}
+.story-name{display:block;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.74rem;line-height:1.2;text-align:center}
+.story-count-label{margin-top:-4px;color:var(--muted);font-size:.64rem}
+.iqra-story-empty{margin:3px 0 0;color:var(--muted);font-size:.78rem}
+.iqra-stories-page .iqra-story-shelf{flex-wrap:wrap;overflow:visible;gap:18px}
+.iqra-pending-stories{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.iqra-pending-stories h3{margin:0 0 10px;font-size:.95rem}
+.iqra-pending-story{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:.86rem}
+.iqra-story-dialog{width:min(100vw - 24px,460px);max-width:460px;max-height:min(92dvh,860px);padding:0;overflow:hidden;border:1px solid rgba(255,255,255,.16);border-radius:20px;background:#07101d;color:#fff;box-shadow:0 24px 90px rgba(0,0,0,.55)}
+.iqra-story-dialog::backdrop{background:rgba(1,7,16,.82);backdrop-filter:blur(8px)}
+.iqra-story-dialog>.section-head{display:none}
+.iqra-story-viewer{position:relative;display:flex;flex-direction:column;width:100%;height:min(88dvh,820px);min-height:440px;overflow:hidden;background:radial-gradient(circle at 50% 0,#12314a,#050b14 70%);color:#fff}
+.iqra-story-progress-row{display:flex;gap:4px;padding:12px 12px 7px;z-index:2}
+.iqra-story-progress{height:3px;flex:1;overflow:hidden;border-radius:99px;background:rgba(255,255,255,.28)}
+.iqra-story-progress i{display:block;width:0;height:100%;background:#fff}
+.iqra-story-progress.done i,.iqra-story-progress.current i{width:100%}
+.iqra-story-viewer-head{display:flex;align-items:center;gap:9px;padding:7px 13px 12px;z-index:2}
+.iqra-story-author-photo{display:grid;place-items:center;width:36px;height:36px;overflow:hidden;flex:0 0 36px;border:2px solid #fff;border-radius:50%;background:#20364c;color:#fff;font-weight:700}
+.iqra-story-author-photo img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.iqra-story-author{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.iqra-story-author strong{font-size:.86rem}
+.iqra-story-author small,.iqra-story-position{font-size:.68rem;color:rgba(255,255,255,.72)}
+.iqra-story-close{width:34px;height:34px;flex:0 0 34px;border:1px solid rgba(255,255,255,.38);border-radius:50%;background:rgba(0,0,0,.25);color:#fff;font-size:25px;line-height:1;cursor:pointer}
+.iqra-story-stage{position:relative;display:flex;flex:1;min-height:0;align-items:center;justify-content:center;overflow:hidden;background:#000}
+.iqra-story-stage>img{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
+.iqra-story-hit{position:absolute;top:0;bottom:0;width:28%;border:0;background:transparent;cursor:pointer}
+.iqra-story-hit-prev{left:0}
+.iqra-story-hit-next{right:0}
+.iqra-story-caption{position:absolute;left:14px;right:14px;bottom:17px;padding:11px 13px;border-radius:12px;background:rgba(0,0,0,.48);color:#fff;text-align:center;font-size:.92rem;line-height:1.4;pointer-events:none;overflow-wrap:anywhere}
+.iqra-story-viewer-footer{display:flex;justify-content:space-between;gap:12px;padding:10px 13px;color:rgba(255,255,255,.68);font-size:.68rem}
+@media(max-width:600px){
+ .iqra-stories{margin:12px 0 16px;padding:11px 10px}
+ .iqra-story-shelf{gap:12px}
+ .iqra-story-dialog{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+ .iqra-story-viewer{height:100dvh;min-height:0;padding-bottom:env(safe-area-inset-bottom)}
+ .iqra-story-stage>img{object-fit:contain}
+}
