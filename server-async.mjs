@@ -1695,7 +1695,35 @@ async function api(req, res, url) {
             error(409, 'Introductory period already started'); (await setSetting('verification_intro_start', String(Date.now()))); (await audit(u.id, u.id, 'verification program', 'Started 30-day free introductory period')); }));
         return json(res, { ok: true });
     }
-    if (p === '/api/admin/verification-control' && m === 'POST') {
+    if (p === '/api/admin/verification-decision' && m === 'POST') {
+            if (u.role !== 'owner')
+                error(403, 'Owner only');
+            const b = await body(req), id = Number(b.requestId), action = b.action, reason = clean(b.reason, 500);
+            if (!Number.isSafeInteger(id) || id < 1)
+                error(400, 'Valid verification request required');
+            if (!['approve', 'reject'].includes(action))
+                error(400, 'Invalid verification decision');
+            if (!reason)
+                error(400, 'An administrative reason is required');
+            const row = await one('SELECT * FROM verification WHERE id=?', id);
+            if (!row)
+                error(404, 'Verification request not found');
+            if (row.status !== 'pending')
+                error(409, 'Verification request has already been reviewed');
+            const target = await one('SELECT * FROM users WHERE id=? AND status=?', row.user_id, 'active');
+            if (!target)
+                error(404, 'Active applicant account not found');
+            await transaction(async () => {
+                await run("UPDATE verification SET status=?,reason=? WHERE id=? AND status='pending'", action === 'approve' ? 'approved' : 'rejected', reason, id);
+                if (action === 'approve') {
+                    await run("UPDATE identity_reviews SET method='manual-attestation',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?", u.id, id);
+                    await run('UPDATE users SET badge=? WHERE id=?', row.kind, row.user_id);
+                }
+                await audit(u.id, row.user_id, 'verification request ' + action + ' #' + id, reason);
+            });
+            return json(res, { ok: true, status: action === 'approve' ? 'approved' : 'rejected', badge: action === 'approve' ? row.kind : '' });
+        }
+if (p === '/api/admin/verification-control' && m === 'POST') {
             if (u.role !== 'owner')
                 error(403, 'Owner only');
             const b = await body(req), targetId = Number(b.userId), action = b.action, badgeName = clean(b.badge, 30), reason = clean(b.reason, 500);
@@ -1715,7 +1743,7 @@ async function api(req, res, url) {
             if (badgeName === 'Founder' && (target.role !== 'owner' || Number(target.id) !== Number(u.id)))
                 error(403, 'Founder designation is reserved for the active Owner account');
             let identityDigest = '';
-            if (action === 'grant' && badgeName !== 'Founder' && trustMode === 'review') {
+            if (action === 'grant' && badgeName !== 'Founder' && trustMode === 'review' && b.identityChecked === true) {
                 if (!target.avatar)
                     error(400, 'Add a profile photo before identity review');
                 if (b.identityChecked !== true)

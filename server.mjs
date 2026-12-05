@@ -596,6 +596,27 @@ match=p.match(/^\/api\/spaces\/(\d+)\/(join|lessons)$/);if(match){const id=Numbe
 match=p.match(/^\/api\/lessons\/(\d+)\/complete$/);if(match&&m==='POST')return json(res,sqlitePlan(db,communityPlan({actor:u.id,op:'complete',lessonId:Number(match[1])})));
 const introStart=Number(setting('verification_intro_start')||0),introEnd=introStart?introStart+30*86400000:0;
 if(p==='/api/admin/verification-program'&&m==='POST'){if(u.role!=='owner')error(403,'Owner only');const b=await body(req);if(b.action!=='start')error(400,'Invalid action');if(introStart)error(409,'Introductory period already started');transaction(()=>{if(setting('verification_intro_start'))error(409,'Introductory period already started');setSetting('verification_intro_start',String(Date.now()));audit(u.id,u.id,'verification program','Started 30-day free introductory period')});return json(res,{ok:true})}
+if(p==='/api/admin/verification-decision'&&m==='POST'){
+if(u.role!=='owner')error(403,'Owner only');
+const b=await body(req),id=Number(b.requestId),action=b.action,reason=clean(b.reason,500);
+if(!Number.isSafeInteger(id)||id<1)error(400,'Valid verification request required');
+if(!['approve','reject'].includes(action))error(400,'Invalid verification decision');
+if(!reason)error(400,'An administrative reason is required');
+const row=one('SELECT * FROM verification WHERE id=?',id);
+if(!row)error(404,'Verification request not found');
+if(row.status!=='pending')error(409,'Verification request has already been reviewed');
+const target=one('SELECT * FROM users WHERE id=? AND status=?',row.user_id,'active');
+if(!target)error(404,'Active applicant account not found');
+transaction(()=>{
+run("UPDATE verification SET status=?,reason=? WHERE id=? AND status='pending'",action==='approve'?'approved':'rejected',reason,id);
+if(action==='approve'){
+run("UPDATE identity_reviews SET method='manual-attestation',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?",u.id,id);
+run('UPDATE users SET badge=? WHERE id=?',row.kind,row.user_id);
+}
+audit(u.id,row.user_id,'verification request '+action+' #'+id,reason);
+});
+return json(res,{ok:true,status:action==='approve'?'approved':'rejected',badge:action==='approve'?row.kind:''});
+}
 if(p==='/api/admin/verification-control'&&m==='POST'){
 if(u.role!=='owner')error(403,'Owner only');
 const b=await body(req),targetId=Number(b.userId),action=b.action,badgeName=clean(b.badge,30),reason=clean(b.reason,500);
@@ -608,7 +629,7 @@ const target=one('SELECT * FROM users WHERE id=?',targetId);
 if(!target||target.status!=='active')error(404,'Active account not found');
 if(badgeName==='Founder'&&(target.role!=='owner'||Number(target.id)!==Number(u.id)))error(403,'Founder designation is reserved for the active Owner account');
 let identityDigest='';
-if(action==='grant'&&badgeName!=='Founder'&&trustMode==='review'){
+if(action==='grant'&&badgeName!=='Founder'&&trustMode==='review'&&b.identityChecked===true){
 if(!target.avatar)error(400,'Add a profile photo before identity review');
 if(b.identityChecked!==true)error(400,'Confirm independent identity and credential review first');
 const ref=String(b.personReference||'').trim();
