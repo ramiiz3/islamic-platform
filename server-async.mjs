@@ -1695,7 +1695,55 @@ async function api(req, res, url) {
             error(409, 'Introductory period already started'); (await setSetting('verification_intro_start', String(Date.now()))); (await audit(u.id, u.id, 'verification program', 'Started 30-day free introductory period')); }));
         return json(res, { ok: true });
     }
-    if (p === '/api/verification' && m === 'GET')
+    if (p === '/api/admin/verification-control' && m === 'POST') {
+            if (u.role !== 'owner')
+                error(403, 'Owner only');
+            const b = await body(req), targetId = Number(b.userId), action = b.action, badgeName = clean(b.badge, 30), reason = clean(b.reason, 500);
+            if (!Number.isSafeInteger(targetId) || targetId < 1)
+                error(400, 'Valid account required');
+            if (!['grant', 'revoke'].includes(action))
+                error(400, 'Invalid verification action');
+            if (!reason)
+                error(400, 'An administrative reason is required');
+            if (action === 'grant' && !['Member', 'Creator', 'Scholar', 'Teacher', 'Institution', 'Business', 'Founder'].includes(badgeName))
+                error(400, 'Choose a supported verification badge');
+            if (action === 'revoke' && badgeName)
+                error(400, 'A revoke action cannot include a badge');
+            const target = await one('SELECT * FROM users WHERE id=?', targetId);
+            if (!target || target.status !== 'active')
+                error(404, 'Active account not found');
+            if (badgeName === 'Founder' && (target.role !== 'owner' || Number(target.id) !== Number(u.id)))
+                error(403, 'Founder designation is reserved for the active Owner account');
+            let identityDigest = '';
+            if (action === 'grant' && badgeName !== 'Founder' && trustMode === 'review') {
+                if (!target.avatar)
+                    error(400, 'Add a profile photo before identity review');
+                if (b.identityChecked !== true)
+                    error(400, 'Confirm independent identity and credential review first');
+                const ref = String(b.personReference || '').trim();
+                if (!/^person_[A-Za-z0-9_-]{16,120}$/.test(ref))
+                    error(400, 'Use the stable opaque person reference from the independent identity review (person_ plus at least 16 characters). Never use a government ID number.');
+                identityDigest = createHash('sha256').update(ref).digest('hex');
+                const existing = await one('SELECT user_id FROM member_identity WHERE subject_digest=?', identityDigest), previous = await one('SELECT subject_digest FROM member_identity WHERE user_id=?', targetId);
+                if (existing && Number(existing.user_id) !== targetId)
+                    error(409, 'This reviewed identity already belongs to another account.');
+                if (previous && previous.subject_digest !== identityDigest)
+                    error(409, 'Identity reference differs from the original account review. Resolve separately.');
+            }
+            await transaction(async () => {
+                if (identityDigest)
+                    await run('INSERT INTO member_identity(user_id,subject_digest,review_name,review_avatar) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET review_name=excluded.review_name,review_avatar=excluded.review_avatar,reviewed=CURRENT_TIMESTAMP', targetId, identityDigest, target.name, target.avatar);
+                if (action === 'grant')
+                    await run('UPDATE users SET badge=? WHERE id=?', badgeName, targetId);
+                else {
+                    await run("UPDATE users SET badge='' WHERE id=?", targetId);
+                    await run("UPDATE member_identity SET review_avatar='' WHERE user_id=?", targetId);
+                }
+                await audit(u.id, targetId, 'verification badge ' + (action === 'grant' ? 'granted: ' + badgeName : 'revoked'), reason);
+            });
+            return json(res, { ok: true, badge: action === 'grant' ? badgeName : '' });
+        }
+if (p === '/api/verification' && m === 'GET')
         return json(res, { requests: (await q('SELECT * FROM verification WHERE user_id=? ORDER BY id DESC', u.id)), program: { starts: introStart, ends: introEnd, phase: !introStart ? 'preview' : Date.now() < introEnd ? 'introductory' : 'intro-ended', premiumBilling: false } });
     if (p === '/api/verification' && m === 'POST') {
         const b = await body(req), kind = clean(b.kind, 30), statement = clean(b.statement, 2000), doc = clean(b.documentType, 30), country = clean(b.country, 2).toUpperCase();
@@ -1744,7 +1792,7 @@ async function api(req, res, url) {
         }
         if (p === '/api/admin/overview' && m === 'GET') {
             const count = async (t, w = '1') => (await one(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`)).n;
-            return json(res, { users: manager(u) ? (await count('users')) : null, active: manager(u) ? (await count('users', "status='active'")) : null, suspended: manager(u) ? (await count('users', "status='suspended'")) : null, verified: manager(u) ? (await count('users', "badge<>''")) : null, posts: (await count('posts')), pending: (await count('posts', "status='pending'")), reports: (await count('reports', "status='open'")), verification: manager(u) ? (await count('verification', "status='pending'")) : null, spaces: (await count('spaces')) });
+            return json(res, { users: manager(u) ? (await count('users')) : null, active: manager(u) ? (await count('users', "status='active'")) : null, suspended: manager(u) ? (await count('users', "status='suspended'")) : null, verified: manager(u) ? (await count('users', "badge<>''")) : null, posts: (await count('posts')), pending: (await count('posts', "status='pending'")), reports: (await count('reports', "status='open'")), verification: u.role === 'owner' ? (await count('verification', "status='pending'")) : null, spaces: (await count('spaces')) });
         }
         if (p === '/api/admin/users' && m === 'GET') {
             if (!manager(u))
@@ -1795,6 +1843,8 @@ async function api(req, res, url) {
                 }
             }
             else if (b.action === 'revoke_badge') {
+                if (u.role !== 'owner')
+                    error(403, 'Owner only');
                 (await run("UPDATE users SET badge='' WHERE id=?", id));
                 (await run("UPDATE member_identity SET review_avatar='' WHERE user_id=?", id));
             }
@@ -1814,7 +1864,7 @@ async function api(req, res, url) {
             return json(res, await scanPending(Number(scanMatch[1])));
         }
         if (p === '/api/admin/queue' && m === 'GET')
-            return json(res, { mediaSafety:mediaSafety.status(), posts: (await asyncArray("map", (await q("SELECT p.*,u.name FROM posts p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id")), async (x) => (await attachCheck('post', x)))), comments: (await asyncArray("map", (await q("SELECT c.*,u.name FROM comments c JOIN users u ON u.id=c.user_id WHERE c.status='pending' ORDER BY c.id")), async (x) => (await attachCheck('comment', x)))), verification: manager(u) ? (await q("SELECT v.*,u.name,u.avatar,ir.document_type,ir.country,ir.method FROM verification v JOIN users u ON u.id=v.user_id LEFT JOIN identity_reviews ir ON ir.verification_id=v.id WHERE v.status='pending' ORDER BY v.id")) : [], reports: (await q("SELECT r.*,u.name,p.body AS post_body,p.media,p.kind,(SELECT body FROM comments WHERE id=r.comment_id) AS comment_body FROM reports r JOIN users u ON u.id=r.user_id JOIN posts p ON p.id=r.post_id WHERE r.status='open' ORDER BY r.id")) });
+            return json(res, { mediaSafety:mediaSafety.status(), posts: (await asyncArray("map", (await q("SELECT p.*,u.name FROM posts p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id")), async (x) => (await attachCheck('post', x)))), comments: (await asyncArray("map", (await q("SELECT c.*,u.name FROM comments c JOIN users u ON u.id=c.user_id WHERE c.status='pending' ORDER BY c.id")), async (x) => (await attachCheck('comment', x)))), verification: u.role === 'owner' ? (await q("SELECT v.*,u.name,u.avatar,ir.document_type,ir.country,ir.method FROM verification v JOIN users u ON u.id=v.user_id LEFT JOIN identity_reviews ir ON ir.verification_id=v.id WHERE v.status='pending' ORDER BY v.id")) : [], reports: (await q("SELECT r.*,u.name,p.body AS post_body,p.media,p.kind,(SELECT body FROM comments WHERE id=r.comment_id) AS comment_body FROM reports r JOIN users u ON u.id=r.user_id JOIN posts p ON p.id=r.post_id WHERE r.status='open' ORDER BY r.id")) });
         match = p.match(/^\/api\/admin\/(posts|comments|verification|reports)\/(\d+)$/);
         if (match && m === 'POST') {
             const table = match[1], id = Number(match[2]), b = await body(req), action = b.action;
@@ -1874,7 +1924,7 @@ async function api(req, res, url) {
 }
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 // v0.16: additive indexes for frequently executed visibility and activity queries.
-const servePublic = staticDelivery(join(root, 'public'), types, ['index.html', 'app.js', 'i18n.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'install.html', 'install.js', 'install.css', 'app-icon-192.png', 'app-icon-512.png', 'apple-touch-icon.png', 'kids.html', 'kids.js', 'kids.css']);
+const servePublic = staticDelivery(join(root, 'public'), types, ['index.html', 'app.js', 'i18n.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'sw.js', 'install.html', 'install.js', 'install.css', 'app-icon-192.png', 'app-icon-512.png', 'brand/icon-maskable-512.png', 'apple-touch-icon.png', 'kids.html', 'kids.js', 'kids.css']);
 const handleRequest = async (req, res) => {
     try {
         if (req.headers['x-platform-full-web'] !== process.env.PG_COMPAT_SECRET || !process.env.PG_COMPAT_SECRET)
