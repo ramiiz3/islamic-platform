@@ -14,7 +14,7 @@ let storyGroups=[], storyGroupIndex=0, storyPostIndex=0;
 function groupStoryPosts(posts){
  const grouped=new Map(), now=Math.floor(Date.now()/1000);
  for(const p of posts||[]){
-  if(p.status!=='published'||!p.media||!p.expires||Number(p.expires)<=now)continue;
+  if(p.status!=='published'||!p.media||!Number.isFinite(Number(p.expires))||Number(p.expires)<=now)continue;
   const key=Number(p.user_id);if(!Number.isSafeInteger(key))continue;
   if(!grouped.has(key))grouped.set(key,{user_id:key,name:p.name||'Member',avatar:p.avatar||'',posts:[]});
   grouped.get(key).posts.push(p);
@@ -24,6 +24,40 @@ function groupStoryPosts(posts){
  for(const group of result)group.posts.reverse();
  return result;
 }
+// IQRA story expiry: evict expired entries from the in-memory shelf and viewer.
+function refreshStoryExpiry(){
+ const viewer=modal.open?modal.querySelector('.iqra-story-viewer'):null;
+ const current=viewer?storyGroups[storyGroupIndex]?.posts[storyPostIndex]:null;
+ const currentId=current?.id;
+ const before=storyGroups.map(g=>String(g.user_id)+':'+g.posts.map(p=>String(p.id)).join(',')).join('|');
+ storyGroups=groupStoryPosts(storyGroups.flatMap(g=>g.posts));
+ const after=storyGroups.map(g=>String(g.user_id)+':'+g.posts.map(p=>String(p.id)).join(',')).join('|');
+ let viewerAlive=true;
+ if(viewer&&currentId!==undefined){
+  const finalGroup=storyGroups.findIndex(g=>g.posts.some(p=>String(p.id)===String(currentId)));
+  const finalPost=finalGroup>=0?storyGroups[finalGroup].posts.findIndex(p=>String(p.id)===String(currentId)):-1;
+  if(finalGroup<0||finalPost<0){
+   viewerAlive=false;
+   if(modal.open)modal.close();
+   modal.classList.remove('iqra-story-dialog');
+  }else{
+   storyGroupIndex=finalGroup;storyPostIndex=finalPost;
+   if(before!==after){
+    const liveViewer=modal.querySelector('.iqra-story-viewer');
+    if(liveViewer){const holder=document.createElement('div');holder.innerHTML=storyViewerHTML();if(holder.firstElementChild)liveViewer.replaceWith(holder.firstElementChild);}
+   }
+  }
+ }
+ if(before!==after){
+  const shelf=document.querySelector('.iqra-stories');
+  if(shelf&&(S.view==='home'||S.view==='stories'))shelf.outerHTML=storyShelfHTML(S.view==='home',S.view==='stories');
+ }
+ return viewerAlive;
+}
+// Check every second while visible, and immediately when the app returns to the foreground.
+setInterval(()=>{if(S.user&&!document.hidden)refreshStoryExpiry();},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user)refreshStoryExpiry();});
+
 function storyShelfHTML(showHeading=true,page=false){
  const addTile=
   `<button class="story-chip story-add" data-act="story" aria-label="Add a story"><span class="story-ring story-add-ring"><span class="story-avatar">${S.user.avatar?`<img src="/media/${esc(S.user.avatar)}" alt="">`:esc(S.user.name?.trim().slice(0,1).toUpperCase()||'?')}</span><span class="story-plus">+</span></span><span class="story-name">Add story</span></button>`;
@@ -31,17 +65,19 @@ function storyShelfHTML(showHeading=true,page=false){
  return `<section class="iqra-stories ${page?'iqra-stories-page':''}">${showHeading?'<div class="iqra-stories-heading"><strong>Stories</strong><button class="link" data-go="stories">See all</button></div>':''}<div class="iqra-story-shelf">${addTile}${tiles||''}</div>${storyGroups.length?'':'<p class="iqra-story-empty">Stories from your community will appear here. Share the first one.</p>'}</section>`;
 }
 function storyViewerHTML(){
- const group=storyGroups[storyGroupIndex],story=group?.posts[storyPostIndex];if(!group||!story)return '<p class="muted">This story is no longer available.</p>';
+ const group=storyGroups[storyGroupIndex],story=group?.posts[storyPostIndex];if(!group||!story||!Number.isFinite(Number(story.expires))||Number(story.expires)<=Math.floor(Date.now()/1000))return '<p class="muted">This story is no longer available.</p>';
  const bars=group.posts.map((_,i)=>`<span class="iqra-story-progress ${i<storyPostIndex?'done':i===storyPostIndex?'current':''}"><i></i></span>`).join('');
  const caption=story.body?`<div class="iqra-story-caption" dir="auto">${esc(story.body)}</div>`:'';
  const created=story.created?esc(String(story.created).slice(0,16)):'Shared recently';
  return `<div class="iqra-story-viewer" role="region" aria-label="Story viewer"><div class="iqra-story-progress-row">${bars}</div><div class="iqra-story-viewer-head"><span class="iqra-story-author-photo">${group.avatar?`<img src="/media/${esc(group.avatar)}" alt="">`:esc(group.name?.trim().slice(0,1).toUpperCase()||'?')}</span><span class="iqra-story-author"><strong>${esc(group.user_id===S.user.id?'Your story':group.name)}</strong><small>${created}</small></span><span class="iqra-story-position">${storyPostIndex+1} / ${group.posts.length}</span><button class="iqra-story-close" type="button" data-act="close" aria-label="Close story">×</button></div><div class="iqra-story-stage"><img src="/media/${esc(story.media)}" alt="Story shared by ${esc(group.name)}"><button class="iqra-story-hit iqra-story-hit-prev" type="button" data-act="story-prev" aria-label="Previous story"></button><button class="iqra-story-hit iqra-story-hit-next" type="button" data-act="story-next" aria-label="Next story"></button>${caption}</div><div class="iqra-story-viewer-footer"><span>Stories disappear after 24 hours.</span><span>Tap left or right to navigate</span></div></div>`;
 }
 function openStoryViewer(userId){
+ refreshStoryExpiry();
  const index=storyGroups.findIndex(g=>g.user_id===Number(userId));if(index<0){toast('This story is no longer available. Refresh and try again.');return}
  storyGroupIndex=index;storyPostIndex=0;popup('Story',storyViewerHTML());modal.classList.add('iqra-story-dialog');
 }
 function moveStory(direction){
+ if(!refreshStoryExpiry()||!modal.open||!modal.querySelector('.iqra-story-viewer'))return;
  const group=storyGroups[storyGroupIndex];if(!group)return;
  if(direction>0){if(storyPostIndex<group.posts.length-1)storyPostIndex++;else if(storyGroupIndex<storyGroups.length-1){storyGroupIndex++;storyPostIndex=0}else{close();return}}
  else {if(storyPostIndex>0)storyPostIndex--;else if(storyGroupIndex>0){storyGroupIndex--;storyPostIndex=storyGroups[storyGroupIndex].posts.length-1}else return}
@@ -239,7 +275,7 @@ async function educationAction(act,b){if(!act.startsWith('edu-'))return false;co
 async function educationForm(op,b,fd){if(!op.startsWith('edu-'))return false;op=op.slice(4);if(op==='search'){educationQuery=b.q;render();return true}if(op==='create'){const x=await post('spaces',{...b,type:'course'});eduOpen(x.id);toast('Course created');return true}const id=S.space;if(op==='lesson')await post('spaces/'+id+'/lessons',b);else if(op==='quiz'){const questions=[];for(let i=0;i<5;i++){if(!b['prompt'+i]?.trim())continue;const options=[0,1,2,3].map(j=>b['option'+i+'_'+j]?.trim()||'');if(!options[0]||!options[1]||!options[2]&&options[3])throw Error('Enter at least choices 1 and 2, without gaps.');questions.push({prompt:b['prompt'+i],options:options.filter(Boolean),correct:Number(b['correct'+i])})}await post('education/'+id+'/quiz',{title:b.title,questions})}else if(op==='attempt'){const z=educationData.quizzes.find(x=>x.id===Number(b.quizId));const result=await post('education/'+id+'/attempt',{quizId:Number(b.quizId),answers:z.questions.map((_,i)=>Number(b['answer'+i]))});close();render();toast(`Quiz score: ${result.score}% · ${result.passed?'Passed':'Try again'}`);return true}else if(op==='session')await post('education/'+id+'/session',{...b,starts:Math.floor(new Date(b.starts).getTime()/1000)});else await post('education/'+id+'/'+op,b);close();render();toast('Saved successfully');return true}
 
 paths['education-admin']=paths.learn;
-(async()=>{try{const d=await api('me');Object.assign(S,d);const reset=location.hash.match(/^#reset=([a-f0-9]{64})$/)?.[1];if(reset){history.replaceState(null,'',location.pathname+location.search);if(S.user)await post('logout');S.user=null;login();recoveryForm(reset)}else if(S.user){if(/^#post-\d+$/.test(location.hash))S.view='shared-post';render()}else login()}catch(e){app.innerHTML=`<div class="loading">${esc(e.message)}</div>`}if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})})();
+(async()=>{try{const d=await api('me');Object.assign(S,d);const reset=location.hash.match(/^#reset=([a-f0-9]{64})$/)?.[1];if(reset){history.replaceState(null,'',location.pathname+location.search);if(S.user)await post('logout');S.user=null;login();recoveryForm(reset)}else if(S.user){if(/^#post-\d+$/.test(location.hash))S.view='shared-post';render()}else login()}catch(e){app.innerHTML=`<div class="loading">${esc(e.message)}</div>`}if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js?v=iqra-story-expiry-20261205-1').catch(()=>{})})();
 
 // Live studio — local WebRTC preview, no external media server.
 paths.live='M3 7h13v10H3z M16 10l5-3v10l-5-3z';paths['live-admin']=paths.live;
