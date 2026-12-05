@@ -598,10 +598,10 @@ const introStart=Number(setting('verification_intro_start')||0),introEnd=introSt
 if(p==='/api/admin/verification-program'&&m==='POST'){if(u.role!=='owner')error(403,'Owner only');const b=await body(req);if(b.action!=='start')error(400,'Invalid action');if(introStart)error(409,'Introductory period already started');transaction(()=>{if(setting('verification_intro_start'))error(409,'Introductory period already started');setSetting('verification_intro_start',String(Date.now()));audit(u.id,u.id,'verification program','Started 30-day free introductory period')});return json(res,{ok:true})}
 if(p==='/api/admin/verification-decision'&&m==='POST'){
 if(u.role!=='owner')error(403,'Owner only');
-const b=await body(req),id=Number(b.requestId),action=b.action,reason=clean(b.reason,500);
+const b=await body(req),id=Number(b.requestId),action=b.action,reason=action==='approve'?'Approved by Owner':'Rejected by Owner';
 if(!Number.isSafeInteger(id)||id<1)error(400,'Valid verification request required');
 if(!['approve','reject'].includes(action))error(400,'Invalid verification decision');
-if(!reason)error(400,'An administrative reason is required');
+
 const row=one('SELECT * FROM verification WHERE id=?',id);
 if(!row)error(404,'Verification request not found');
 if(row.status!=='pending')error(409,'Verification request has already been reviewed');
@@ -610,7 +610,7 @@ if(!target)error(404,'Active applicant account not found');
 transaction(()=>{
 run("UPDATE verification SET status=?,reason=? WHERE id=? AND status='pending'",action==='approve'?'approved':'rejected',reason,id);
 if(action==='approve'){
-run("UPDATE identity_reviews SET method='manual-attestation',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?",u.id,id);
+run("UPDATE identity_reviews SET method='owner-decision',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?",u.id,id);
 run('UPDATE users SET badge=? WHERE id=?',row.kind,row.user_id);
 }
 audit(u.id,row.user_id,'verification request '+action+' #'+id,reason);
@@ -619,10 +619,10 @@ return json(res,{ok:true,status:action==='approve'?'approved':'rejected',badge:a
 }
 if(p==='/api/admin/verification-control'&&m==='POST'){
 if(u.role!=='owner')error(403,'Owner only');
-const b=await body(req),targetId=Number(b.userId),action=b.action,badgeName=clean(b.badge,30),reason=clean(b.reason,500);
+const b=await body(req),targetId=Number(b.userId),action=b.action,badgeName=clean(b.badge,30),reason=clean(b.reason,500)||(action==='grant'?'Owner granted verification badge '+clean(b.badge,30):'Owner revoked verification badge');
 if(!Number.isSafeInteger(targetId)||targetId<1)error(400,'Valid account required');
 if(!['grant','revoke'].includes(action))error(400,'Invalid verification action');
-if(!reason)error(400,'An administrative reason is required');
+
 if(action==='grant'&&!['Member','Creator','Scholar','Teacher','Institution','Business','Founder'].includes(badgeName))error(400,'Choose a supported verification badge');
 if(action==='revoke'&&badgeName)error(400,'A revoke action cannot include a badge');
 const target=one('SELECT * FROM users WHERE id=?',targetId);

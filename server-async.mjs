@@ -1698,13 +1698,11 @@ async function api(req, res, url) {
     if (p === '/api/admin/verification-decision' && m === 'POST') {
             if (u.role !== 'owner')
                 error(403, 'Owner only');
-            const b = await body(req), id = Number(b.requestId), action = b.action, reason = clean(b.reason, 500);
+            const b = await body(req), id = Number(b.requestId), action = b.action, reason = action === 'approve' ? 'Approved by Owner' : 'Rejected by Owner';
             if (!Number.isSafeInteger(id) || id < 1)
                 error(400, 'Valid verification request required');
             if (!['approve', 'reject'].includes(action))
                 error(400, 'Invalid verification decision');
-            if (!reason)
-                error(400, 'An administrative reason is required');
             const row = await one('SELECT * FROM verification WHERE id=?', id);
             if (!row)
                 error(404, 'Verification request not found');
@@ -1716,7 +1714,7 @@ async function api(req, res, url) {
             await transaction(async () => {
                 await run("UPDATE verification SET status=?,reason=? WHERE id=? AND status='pending'", action === 'approve' ? 'approved' : 'rejected', reason, id);
                 if (action === 'approve') {
-                    await run("UPDATE identity_reviews SET method='manual-attestation',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?", u.id, id);
+                    await run("UPDATE identity_reviews SET method='owner-decision',reviewer=?,reviewed=CURRENT_TIMESTAMP WHERE verification_id=?", u.id, id);
                     await run('UPDATE users SET badge=? WHERE id=?', row.kind, row.user_id);
                 }
                 await audit(u.id, row.user_id, 'verification request ' + action + ' #' + id, reason);
@@ -1726,13 +1724,11 @@ async function api(req, res, url) {
 if (p === '/api/admin/verification-control' && m === 'POST') {
             if (u.role !== 'owner')
                 error(403, 'Owner only');
-            const b = await body(req), targetId = Number(b.userId), action = b.action, badgeName = clean(b.badge, 30), reason = clean(b.reason, 500);
+            const b = await body(req), targetId = Number(b.userId), action = b.action, badgeName = clean(b.badge, 30), reason = clean(b.reason, 500) || (action === 'grant' ? 'Owner granted verification badge ' + clean(b.badge, 30) : 'Owner revoked verification badge');
             if (!Number.isSafeInteger(targetId) || targetId < 1)
                 error(400, 'Valid account required');
             if (!['grant', 'revoke'].includes(action))
                 error(400, 'Invalid verification action');
-            if (!reason)
-                error(400, 'An administrative reason is required');
             if (action === 'grant' && !['Member', 'Creator', 'Scholar', 'Teacher', 'Institution', 'Business', 'Founder'].includes(badgeName))
                 error(400, 'Choose a supported verification badge');
             if (action === 'revoke' && badgeName)
