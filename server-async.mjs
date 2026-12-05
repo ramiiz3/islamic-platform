@@ -40,11 +40,10 @@ const configuredOrigin = process.env.PUBLIC_ORIGIN || '';
 const trustMode = process.env.MEMBER_TRUST_MODE || (configuredOrigin ? 'review' : 'off');
 if (!['review', 'off'].includes(trustMode))
     throw Error('Invalid MEMBER_TRUST_MODE.');
-const registrationMode = process.env.REGISTRATION_MODE || (configuredOrigin ? 'closed' : 'open');
+const registrationMode = process.env.REGISTRATION_MODE || 'open';
 if (!['open', 'closed'].includes(registrationMode))
     throw Error('REGISTRATION_MODE must be open or closed.');
-if (configuredOrigin && registrationMode === 'open' && trustMode !== 'review')
-    throw Error('Hosted registration requires MEMBER_TRUST_MODE=review.');
+
 const recoveryKey = process.env.BREVO_API_KEY || '', recoverySender = process.env.RECOVERY_EMAIL_FROM || '';
 const recoveryEnabled = !!configuredOrigin && !!recoveryKey && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoverySender);
 if ((recoveryKey || recoverySender) && !recoveryEnabled)
@@ -98,14 +97,13 @@ const educator = u => ['Teacher', 'Scholar', 'Institution'].includes(u.badge);
 async function courseAccess(id, u) { const s = (await one("SELECT s.*,x.name AS owner_name,x.badge AS owner_badge,COALESCE(cs.paused,0) AS paused FROM spaces s JOIN users x ON x.id=s.owner LEFT JOIN course_settings cs ON cs.space_id=s.id WHERE s.id=? AND s.type='course' AND x.status='active'", id)); if (!s || (await blocked(u.id, s.owner)) || s.paused)
     error(404, 'Course unavailable'); return s; }
 const courseMember = async (id, uid) => !!(await one('SELECT 1 FROM memberships WHERE space_id=? AND user_id=?', id, uid));
-function courseTeach(s, u) { if (s.owner !== u.id || !educator(u))
-    error(403, 'Verified course instructor only'); }
+function courseTeach(s, u) { if (s.owner !== u.id) error(403, 'Course owner only'); }
 async function courseStudy(s, u) { if (!(await courseMember(s.id, u.id)))
     error(403, 'Enroll in the course first'); }
 async function courseCompletion(id, uid) { const lessons = (await one('SELECT COUNT(*) n FROM lessons WHERE space_id=?', id)).n, done = (await one('SELECT COUNT(*) n FROM progress p JOIN lessons l ON l.id=p.lesson_id WHERE l.space_id=? AND p.user_id=?', id, uid)).n, assignments = (await one('SELECT COUNT(*) n FROM course_assignments WHERE space_id=?', id)).n, graded = (await one('SELECT COUNT(*) n FROM course_assignments a JOIN course_submissions s ON s.assignment_id=a.id WHERE a.space_id=? AND s.user_id=? AND s.score*2>=a.max_score', id, uid)).n, quizzes = (await one('SELECT COUNT(*) n FROM course_quizzes WHERE space_id=?', id)).n, passed = (await one('SELECT COUNT(*) n FROM course_quizzes q JOIN course_attempts a ON a.quiz_id=q.id WHERE q.space_id=? AND a.user_id=? AND a.best>=70', id, uid)).n; return { lessons, done, assignments, graded, quizzes, passed, eligible: lessons > 0 && done === lessons && graded === assignments && passed === quizzes }; }
 const setting = async (key) => (await one('SELECT value FROM settings WHERE key=?', key))?.value;
 const setSetting = async (key, value) => (await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, value));
-const instant = async () => (await setting('publication')) !== 'manual';
+const instant = async () => true;
 // Screen newly created/edited text and queue audio/video for non-authoritative triage.
 const isAV = k => ['short', 'video', 'audio'].includes(k);
 async function recordCheck(entity, id, flags, kind = 'text') { (await run(`INSERT INTO moderation_checks(entity,entity_id,flags,audio_state,detail) VALUES(?,?,?,?,'') ON CONFLICT(entity,entity_id) DO UPDATE SET flags=excluded.flags,audio_state=excluded.audio_state,detail='',updated=CURRENT_TIMESTAMP`, entity, id, JSON.stringify(flags), isAV(kind) ? 'queued' : 'none')); }
@@ -924,7 +922,7 @@ async function api(req, res, url) {
     if (p === '/api/education' && m === 'GET') {
         const term = '%' + clean(url.searchParams.get('q'), 100) + '%';
         const courses = (await asyncArray("map", (await asyncArray("filter", (await q(`SELECT s.*,x.name owner_name,x.badge owner_badge,EXISTS(SELECT 1 FROM memberships WHERE user_id=? AND space_id=s.id) joined,(SELECT COUNT(*) FROM memberships WHERE space_id=s.id AND user_id<>s.owner) students FROM spaces s JOIN users x ON x.id=s.owner LEFT JOIN course_settings cs ON cs.space_id=s.id WHERE s.type='course' AND x.status='active' AND COALESCE(cs.paused,0)=0 AND (s.name LIKE ? OR s.description LIKE ? OR x.name LIKE ?) ORDER BY s.id DESC LIMIT 200`, u.id, term, term, term)), async (s) => !(await blocked(u.id, s.owner)))), async (s) => ({ ...s, progress: s.joined ? (await courseCompletion(s.id, u.id)) : null })));
-        return json(res, { courses, canTeach: educator(u) });
+        return json(res, { courses, canTeach: true });
     }
     if (p === '/api/admin/education' && m === 'GET') {
         if (!manager(u))
@@ -945,7 +943,7 @@ async function api(req, res, url) {
     }
     let edMatch = p.match(/^\/api\/education\/(\d+)(?:\/(assignment|submit|grade|quiz|attempt|session|attendance|certificate|edit))?$/);
     if (edMatch) {
-        const id = Number(edMatch[1]), s = (await courseAccess(id, u)), op = edMatch[2], teaching = s.owner === u.id && educator(u), joined = (await courseMember(id, u.id));
+        const id = Number(edMatch[1]), s = (await courseAccess(id, u)), op = edMatch[2], teaching = s.owner === u.id, joined = (await courseMember(id, u.id));
         if (m === 'GET' && !op) {
             const result = { course: s, teaching, joined, progress: joined ? (await courseCompletion(id, u.id)) : null, lessons: [], assignments: [], quizzes: [], sessions: [], students: [], certificate: null };
             if (joined) {

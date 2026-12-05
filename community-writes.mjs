@@ -12,7 +12,6 @@ export function* communityPlan({actor,op,spaceId,lessonId,target,action,type,nam
  const guard=u=>{if(syntheticOnly&&!synthetic(u))throw Error('Only synthetic rehearsal accounts may be modified.')};guard(me);
  if(op==='create'){
   if(!['page','channel','group','course'].includes(type)||!text(name,80)||!name.trim()||!text(description,1000)||!text(rules,2000))fail(400,'Name and type required');
-  if(type==='course'&&!educator(me))fail(403,'Course publishing requires verified teacher, scholar or institution.');
   const id=Number((yield stmt('INSERT INTO spaces(owner,type,name,description,privacy,rules,posting) VALUES(?,?,?,?,?,?,?) RETURNING id',actor,type,name,description,type==='group'&&privacy==='private'?'private':'public',rules,type==='group'&&posting!=='admins'?'members':'admins'))[0]?.id);if(!valid(id))throw Error('Invalid space ID');
   yield stmt('INSERT INTO memberships(user_id,space_id) VALUES(?,?)',actor,id);return {id};
  }
@@ -45,7 +44,7 @@ export function* communityPlan({actor,op,spaceId,lessonId,target,action,type,nam
  }
  if(s.type!=='course')fail(404,'Course unavailable');
  if(op==='lesson'){
-  if(owner!==actor||!educator(me))fail(403,'Verified course instructor only');if(!text(title,120)||!title.trim()||!text(body,10000)||!body.trim())fail(400,'Title and lesson required');
+  if(owner!==actor)fail(403,'Course owner only');if(!text(title,120)||!title.trim()||!text(body,10000)||!body.trim())fail(400,'Title and lesson required');
   yield stmt('INSERT INTO lessons(space_id,title,body) VALUES(?,?,?)',spaceId,title,body);return {ok:true};
  }
  if(op==='complete'){if(!member)fail(403,'Join the course first');yield stmt('INSERT INTO progress(user_id,lesson_id) VALUES(?,?) ON CONFLICT(user_id,lesson_id) DO NOTHING',actor,lessonId);return {ok:true}}
