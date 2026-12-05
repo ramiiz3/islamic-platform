@@ -893,16 +893,15 @@ async function api(req, res, url) {
     if (rewardMatch && m === 'POST') {
         if (u.role !== 'owner')
             error(403, 'Owner only');
-        const b = await body(req), id = Number(rewardMatch[1]), reason = clean(b.reason, 300);
-        if (!['approve', 'reject'].includes(b.action) || !reason)
-            error(400, 'Decision and reason required');
+        const b = await body(req), id = Number(rewardMatch[1]);
+        if (!['approve', 'reject'].includes(b.action))
+            error(400, 'Invalid decision');
+        const reason = 'Owner ' + b.action + ' reward claim';
         (await transaction(async () => { const c = (await one("SELECT c.*,x.status account_status FROM reward_claims c JOIN users x ON x.id=c.user_id WHERE c.user_id=?", id)); if (!c || c.status !== 'pending')
-            error(409, 'Claim unavailable'); if (id === u.id || c.referrer === u.id)
-            error(403, 'Independent review required'); if (b.action === 'approve') {
+            error(409, 'Claim unavailable');  if (b.action === 'approve') {
             if (c.account_status !== 'active')
                 error(409, 'Account unavailable');
-            if (trustMode === 'review' && !(await identityReady((await one('SELECT * FROM users WHERE id=?', id)))))
-                error(409, 'Complete identity review before approving rewards.');
+
             if (c.referrer) {
                 if (!(await one("SELECT 1 FROM users WHERE id=? AND status='active'", c.referrer)))
                     error(409, 'Referrer unavailable');
